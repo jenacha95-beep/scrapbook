@@ -253,6 +253,13 @@
     }
   })();
   let CFG = readCfg();
+  // 안드로이드 공유 메뉴에서 스꾸랩을 고르면 ?url=…&text=… 로 열려요
+  const SHARED = (function () {
+    const q = new URLSearchParams(location.search);
+    const raw = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ').trim();
+    if (raw) history.replaceState(null, '', location.pathname);
+    return raw;
+  })();
   const INBOX = '미분류';
   const ALL = '__all__';
   const EMOJIS = ['📁','✨','🍳','☕','✈️','🏠','👗','💄','🛍️','💪','🐶','🎬','📚','💡','🎨','🎵'];
@@ -658,6 +665,28 @@
     };
   }
 
+  /* 공유로 받은 링크 저장: 폴더를 탭하면 바로 저장 */
+  function shareSheet(raw) {
+    const link = (raw.match(/https?:\/\/[^\s]+/) || [raw])[0];
+    const host = hostOf(link) || link.slice(0, 40);
+    openSheet(`<h2>스꾸랩에 저장</h2>
+      <div class="menu-head"><span>${esc(host)}</span></div>
+      <label class="field"><span>메모 (선택)</span><input id="sMemo" placeholder="나중에 찾기 쉽게 한 줄"></label>
+      <p class="section-label" style="margin:14px 0 4px">어느 폴더에 넣을까요?</p>` +
+      state.folders.map(f => `<button class="pick" data-to="${esc(f.name)}"><span class="ico">${esc(f.icon)}</span>${esc(f.name)}</button>`).join(''));
+    $('sheetBody').onclick = async e => {
+      const b = e.target.closest('.pick'); if (!b) return;
+      $('sheetBody').onclick = null;
+      const memo = $('sMemo').value;
+      closeSheet();
+      try {
+        const r = await call('api_add', raw, b.dataset.to, memo);
+        toast(r.duplicate ? '이미 저장된 링크예요 (' + r.folder + ')' : iconOf(b.dataset.to) + ' ' + b.dataset.to + '에 저장했어요');
+        await load();
+      } catch (err) {}
+    };
+  }
+
   /* ── 이벤트 ── */
   $('fab').onclick = addSheet;
 
@@ -731,9 +760,10 @@
     if (!press || !press.fired) { cancelPress(); itemMenu(it.dataset.id); }
   });
 
+  if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
   if (CFG) {
     $('app').innerHTML = '<div class="loading">불러오는 중…</div>';
-    load().catch(() => { if (CFG) $('app').innerHTML = '<div class="loading">불러오지 못했어요. <a href="#" id="retry" target="_self">다시 시도</a> · <a href="#" id="reset" target="_self">연결 다시 설정</a></div>'; });
+    load().then(() => { if (SHARED) shareSheet(SHARED); }).catch(() => { if (CFG) $('app').innerHTML = '<div class="loading">불러오지 못했어요. <a href="#" id="retry" target="_self">다시 시도</a> · <a href="#" id="reset" target="_self">연결 다시 설정</a></div>'; });
   } else {
     showSetup();
   }
